@@ -1,0 +1,4 @@
+{
+  "_note": "USD per 1M tokens. Fill in from your provider's current price page; these numbers are placeholders.",
+  "model-a": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 3.75 }
+}

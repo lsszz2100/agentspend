@@ -1,0 +1,11 @@
+{
+  "name": "agentspend",
+  "version": "0.1.0",
+  "description": "See how many tokens Claude Code and Codex CLI used, by day, project or model. Reads local logs only, zero dependencies.",
+  "bin": { "agentspend": "bin/agentspend.js" },
+  "files": ["bin/"],
+  "scripts": { "test": "node --test test/agentspend.test.js" },
+  "engines": { "node": ">=18" },
+  "keywords": ["claude-code", "codex", "tokens", "usage", "cost", "cli", "ai-agents"],
+  "license": "MIT"
+}
