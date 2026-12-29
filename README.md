@@ -50,6 +50,9 @@ Or clone this repo and run `node bin/agentspend.js`.
 ```bash
 agentspend                      # all history, one row per day
 agentspend --days 7             # last 7 days
+agentspend --by week
+agentspend --days 7 --compare
+agentspend --by model --csv > usage.csv
 agentspend --by project         # which project used the most
 agentspend --by model           # split by model
 agentspend --by tool            # Claude Code vs Codex
@@ -57,6 +60,14 @@ agentspend --tool codex --since 2026-12-01 --until 2026-12-15
 agentspend --json               # for scripts and dashboards
 agentspend --prices prices.json # add a cost column
 ```
+
+### Weekly and monthly groups, comparisons and CSV
+
+`--by week` labels each week with its Monday (`YYYY-MM-DD`). `--by month` uses `YYYY-MM`. Both use local dates and sort from oldest to newest.
+
+Use `--compare` with `--days N` (including today) or both `--since` and `--until` (inclusive). It compares total and per-tool tokens with the immediately preceding period of equal length. JSON adds a `comparison` field.
+
+`--csv` writes one row per group. With `--prices`, it adds `cost_usd` with four decimal places. Use CSV separately from `--json` and `--compare`.
 
 ### Cost
 
@@ -83,7 +94,7 @@ Use `--claude-dir` / `--codex-dir` for other locations.
 ## Development
 
 ```bash
-npm test     # node's built-in test runner, synthetic fixtures only
+npm test     # 20 tests, node's built-in test runner, synthetic fixtures only
 ```
 
 Issues and pull requests are welcome, especially log formats for other agents

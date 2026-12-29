@@ -12,10 +12,12 @@ const HELP = `agentspend — see how many tokens your coding agents used
 
 Usage: agentspend [options]
 
-  --by <day|project|model|tool>  group rows (default: day)
+  --by <day|week|month|project|model|tool>  group rows (default: day, weeks start Monday)
   --since <YYYY-MM-DD>           only count usage on/after this date
   --until <YYYY-MM-DD>           only count usage on/before this date
-  --days <n>                     shortcut for --since n days ago
+  --days <n>                     last n days including today
+  --compare                      previous equal period (--days or --since and --until)
+  --csv                          grouped CSV (excludes --json and --compare)
   --tool <claude|codex>          only one tool
   --prices <file.json>           per-model USD per 1M tokens, to show cost
   --json                         machine-readable output
@@ -29,6 +31,7 @@ Prices file example:
 
 function parseArgs(argv) {
   const o = { by: 'day', json: false };
+  let days;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const next = () => {
@@ -42,12 +45,13 @@ function parseArgs(argv) {
       case '--days': {
         const n = Number(next());
         if (!Number.isInteger(n) || n < 1) throw new Error('--days must be a positive integer');
-        const d = new Date(); d.setDate(d.getDate() - (n - 1));
-        o.since = localDay(d);
+        days = n;
         break;
       }
       case '--tool': o.tool = next(); break;
       case '--prices': o.prices = next(); break;
+      case '--compare': o.compare = true; break;
+      case '--csv': o.csv = true; break;
       case '--json': o.json = true; break;
       case '--claude-dir': o.claudeDir = next(); break;
       case '--codex-dir': o.codexDir = next(); break;
@@ -55,11 +59,21 @@ function parseArgs(argv) {
       default: throw new Error(`unknown option: ${a}`);
     }
   }
-  if (!['day', 'project', 'model', 'tool'].includes(o.by)) throw new Error('--by must be day, project, model or tool');
+  if (![...Object.keys(dateKeys), 'project', 'model', 'tool'].includes(o.by)) throw new Error('--by must be day, week, month, project, model or tool');
   if (o.tool && !['claude', 'codex'].includes(o.tool)) throw new Error('--tool must be claude or codex');
   for (const k of ['since', 'until']) {
-    if (o[k] && !/^\d{4}-\d{2}-\d{2}$/.test(o[k])) throw new Error(`--${k} must be YYYY-MM-DD`);
+    if (o[k] !== undefined && (!/^\d{4}-\d{2}-\d{2}$/.test(o[k]) || shiftDay(o[k], 0) !== o[k])) throw new Error(`--${k} must be YYYY-MM-DD`);
   }
+  if (o.json && o.csv) throw new Error('--json and --csv cannot be combined');
+  if (o.compare && o.csv) throw new Error('--compare cannot be combined with --csv');
+  if (days) {
+    const today = localDay(new Date());
+    o.since = shiftDay(today, 1 - days);
+    if (o.compare) o.until = today;
+    else o.until ??= today;
+  }
+  if (o.compare && !(o.since && o.until)) throw new Error('--compare needs --since and --until, or --days N');
+  if (o.since > o.until) throw new Error('--since must not be after --until');
   return o;
 }
 
@@ -67,6 +81,34 @@ function localDay(d) {
   const p = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
+
+const DAY_MS = 86400000;
+
+function utcDay(day) {
+  const [year, month, date] = day.split('-').map(Number);
+  // Date.UTC maps years 0..99 to 1900..1999.
+  if (year < 100) return new Date(0).setUTCFullYear(year, month - 1, date);
+  return Date.UTC(year, month - 1, date);
+}
+
+function shiftDay(day, deltaDays) {
+  const date = new Date(utcDay(day) + deltaDays * DAY_MS);
+  const year = date.getUTCFullYear();
+  if (!(year >= 0 && year <= 9999)) throw new Error('date outside YYYY-MM-DD range');
+  return date.toISOString().slice(0, 10);
+}
+
+function windowDays(from, to) {
+  return (utcDay(to) - utcDay(from)) / DAY_MS + 1;
+}
+
+function isoWeekKey(day) {
+  return shiftDay(day, -((new Date(utcDay(day)).getUTCDay() + 6) % 7));
+}
+
+const monthKey = (day) => day.slice(0, 7);
+const dateKeys = { day: (day) => day, week: isoWeekKey, month: monthKey };
+const rowDay = (row) => localDay(new Date(row.ts));
 
 function* walk(dir, ext) {
   let entries;
@@ -96,7 +138,8 @@ function modifiedBefore(file, since) {
   try { return localDay(fs.statSync(file).mtime) < since; } catch { return true; }
 }
 
-const emptyUsage =() => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+const tokenCount = (n) => Number.isSafeInteger(n) && n >= 0 ? n : 0;
+const emptyUsage = () => ({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
 
 // Claude Code: one assistant message can be logged several times while streaming;
 // count each message id once, keeping the last (most complete) usage seen.
@@ -114,10 +157,10 @@ async function readClaude(dir, since) {
         ts: o.timestamp,
         model: m.model || 'unknown',
         project: o.cwd ? path.basename(o.cwd) : path.basename(path.dirname(file)),
-        input: u.input_tokens || 0,
-        output: u.output_tokens || 0,
-        cacheRead: u.cache_read_input_tokens || 0,
-        cacheWrite: u.cache_creation_input_tokens || 0,
+        input: tokenCount(u.input_tokens),
+        output: tokenCount(u.output_tokens),
+        cacheRead: tokenCount(u.cache_read_input_tokens),
+        cacheWrite: tokenCount(u.cache_creation_input_tokens),
       });
     });
   }
@@ -144,10 +187,10 @@ async function readCodex(dir, since) {
       const t = p.info.total_token_usage;
       if (!t) return;
       const cur = {
-        cached: t.cached_input_tokens || 0,
-        input: t.input_tokens || 0,
-        output: t.output_tokens || 0,
-        cacheWrite: t.cache_write_input_tokens || 0,
+        cached: tokenCount(t.cached_input_tokens),
+        input: tokenCount(t.input_tokens),
+        output: tokenCount(t.output_tokens),
+        cacheWrite: tokenCount(t.cache_write_input_tokens),
       };
       const base = prev || { cached: 0, input: 0, output: 0, cacheWrite: 0 };
       if (cur.input < base.input) { prev = cur; return; } // counter reset; skip
@@ -177,14 +220,14 @@ function loadPrices(file) {
   const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
   for (const [model, p] of Object.entries(raw)) {
     for (const k of ['input', 'output', 'cacheRead', 'cacheWrite']) {
-      if (p[k] != null && (typeof p[k] !== 'number' || p[k] < 0)) throw new Error(`prices: ${model}.${k} must be a non-negative number`);
+      if (p[k] != null && (!Number.isFinite(p[k]) || p[k] < 0)) throw new Error(`prices: ${model}.${k} must be a non-negative number`);
     }
   }
   return raw;
 }
 
 function costOf(r, prices) {
-  if (!prices) return null;
+  if (!prices || !Object.hasOwn(prices, r.model)) return null;
   const p = prices[r.model];
   if (!p) return null;
   return (r.input * (p.input || 0) + r.output * (p.output || 0) +
@@ -195,7 +238,7 @@ function aggregate(rows, by, prices) {
   const groups = new Map();
   const unpriced = new Set();
   for (const r of rows) {
-    const key = by === 'day' ? localDay(new Date(r.ts)) : r[by];
+    const key = dateKeys[by] ? dateKeys[by](rowDay(r)) : r[by];
     const g = groups.get(key) || { key, ...emptyUsage(), cost: 0, calls: 0 };
     g.input += r.input; g.output += r.output; g.cacheRead += r.cacheRead; g.cacheWrite += r.cacheWrite;
     g.calls += 1;
@@ -204,13 +247,71 @@ function aggregate(rows, by, prices) {
     groups.set(key, g);
   }
   const list = [...groups.values()];
-  if (by === 'day') list.sort((a, b) => a.key.localeCompare(b.key));
+  if (dateKeys[by]) list.sort((a, b) => a.key.localeCompare(b.key));
   else list.sort((a, b) => total(b) - total(a));
   return { list, unpriced: [...unpriced] };
 }
 
 const total = (g) => g.input + g.output + g.cacheRead + g.cacheWrite;
 const fmt = (n) => n.toLocaleString('en-US');
+
+const deltaPct = (current, previous) => previous ? (current - previous) / previous * 100 : null;
+
+function summarize(rows, prices, range) {
+  const summary = { from: null, to: null, total: 0, cost: prices ? 0 : null };
+  const tools = { claude: { tokens: 0, calls: 0 }, codex: { tokens: 0, calls: 0 } };
+  for (const row of rows) {
+    if (!range) {
+      const day = rowDay(row);
+      if (!summary.from || day < summary.from) summary.from = day;
+      if (!summary.to || day > summary.to) summary.to = day;
+    }
+    const tokens = total(row);
+    summary.total += tokens;
+    if (prices) summary.cost += costOf(row, prices) ?? 0;
+    tools[row.tool].tokens += tokens;
+    tools[row.tool].calls++;
+  }
+  return { summary: { ...summary, ...range }, tools };
+}
+
+function compareUsage(currentRows, previousRows, prices, ranges = {}) {
+  const a = summarize(currentRows, prices, ranges.current);
+  const b = summarize(previousRows, prices, ranges.previous);
+  const tools = {};
+  for (const name of Object.keys(a.tools)) {
+    const current = a.tools[name].tokens;
+    const previous = b.tools[name].tokens;
+    tools[name] = { current, previous, deltaPct: deltaPct(current, previous),
+      calls: { current: a.tools[name].calls, previous: b.tools[name].calls } };
+  }
+  return { current: a.summary, previous: b.summary, deltaPct: deltaPct(a.summary.total, b.summary.total), tools };
+}
+
+function printComparison({ current, previous, deltaPct, tools }) {
+  console.log(`\nCompare  ${current.from}..${current.to} vs ${previous.from}..${previous.to}`);
+  function line(name, a, b, pct) {
+    const change = pct == null ? (a ? 'new' : 'same') : `${pct > 0 ? '+' : ''}${pct.toFixed(1)}%`;
+    console.log(`${name.padEnd(7)}${fmt(a).padStart(10)}  vs ${fmt(b).padStart(10)}  (${change})`);
+  }
+  line('total', current.total, previous.total, deltaPct);
+  for (const [name, t] of Object.entries(tools)) line(name, t.current, t.previous, t.deltaPct);
+}
+
+function csvKey(value) {
+  let key = String(value);
+  if (/^\s*[=+@-]/.test(key)) key = "'" + key;
+  return /[,"\r\n]/.test(key) ? '"' + key.replaceAll('"', '""') + '"' : key;
+}
+
+function printCsv(list, showCost) {
+  console.log('key,input,output,cache_read,cache_write,total,calls' + (showCost ? ',cost_usd' : ''));
+  for (const g of list) {
+    const cells = [csvKey(g.key), g.input, g.output, g.cacheRead, g.cacheWrite, total(g), g.calls];
+    if (showCost) cells.push(g.cost.toFixed(4));
+    console.log(cells.join(','));
+  }
+}
 
 function printTable(list, by, showCost) {
   const head = [by, 'input', 'output', 'cache read', 'cache write', 'total'];
@@ -240,21 +341,33 @@ async function main() {
   const claudeDir = o.claudeDir || path.join(os.homedir(), '.claude', 'projects');
   const codexDir = o.codexDir || path.join(os.homedir(), '.codex', 'sessions');
 
-  let rows = [];
-  if (o.tool !== 'codex') rows = rows.concat(await readClaude(claudeDir, o.since));
-  if (o.tool !== 'claude') rows = rows.concat(await readCodex(codexDir, o.since));
-  rows = rows.filter((r) => {
-    const d = localDay(new Date(r.ts));
-    return (!o.since || d >= o.since) && (!o.until || d <= o.until);
-  });
+  const ranges = o.compare && {
+    current: { from: o.since, to: o.until },
+    previous: { from: shiftDay(o.since, -windowDays(o.since, o.until)), to: shiftDay(o.since, -1) },
+  };
+  const since = ranges ? ranges.previous.from : o.since;
+  const rows = [], previous = [];
+  function collect(records) {
+    for (const row of records) {
+      const day = rowDay(row);
+      if ((since && day < since) || (o.until && day > o.until)) continue;
+      if (ranges && day < o.since) previous.push(row);
+      else rows.push(row);
+    }
+  }
+  if (o.tool !== 'codex') collect(await readClaude(claudeDir, since));
+  if (o.tool !== 'claude') collect(await readCodex(codexDir, since));
 
   const { list, unpriced } = aggregate(rows, o.by, prices);
+  const comparison = ranges ? compareUsage(rows, previous, prices, ranges) : undefined;
+  if (o.csv) return printCsv(list, !!prices);
   if (o.json) {
-    console.log(JSON.stringify({ by: o.by, rows: list.map((g) => ({ ...g, total: total(g), cost: prices ? g.cost : null })), unpricedModels: unpriced }, null, 2));
+    console.log(JSON.stringify({ by: o.by, rows: list.map((g) => ({ ...g, total: total(g), cost: prices ? g.cost : null })), unpricedModels: unpriced, comparison }, null, 2));
     return;
   }
-  if (!list.length) { console.log('No usage found. Checked:\n  ' + claudeDir + '\n  ' + codexDir); return; }
+  if (!list.length && !comparison) { console.log('No usage found. Checked:\n  ' + claudeDir + '\n  ' + codexDir); return; }
   printTable(list, o.by, !!prices);
+  if (comparison) printComparison(comparison);
   if (unpriced.length) console.log(`\nNo price for: ${unpriced.join(', ')} (counted as $0)`);
 }
 
@@ -262,4 +375,4 @@ if (require.main === module) {
   main().catch((e) => { console.error(`agentspend: ${e.message}`); process.exit(1); });
 }
 
-module.exports = { parseArgs, readClaude, readCodex, aggregate, costOf, localDay };
+module.exports = { parseArgs, readClaude, readCodex, aggregate, costOf, localDay, shiftDay, windowDays, compareUsage };
