@@ -16,6 +16,9 @@ Usage: agentspend [options]
   --since <YYYY-MM-DD>           only count usage on/after this date
   --until <YYYY-MM-DD>           only count usage on/before this date
   --days <n>                     last n days including today
+  --heatmap                      activity heatmap of daily tokens (GitHub-style, last 12 weeks)
+  --weeks <n>                    weeks shown by --heatmap (default: 12, 1..52)
+  --no-color                     no ANSI colors (also honors NO_COLOR)
   --compare                      previous equal period (--days or --since and --until)
   --csv                          grouped CSV (excludes --json and --compare)
   --tool <claude|codex>          only one tool
@@ -30,8 +33,8 @@ Prices file example:
 `;
 
 function parseArgs(argv) {
-  const o = { by: 'day', json: false };
-  let days;
+  const o = { by: 'day', json: false, weeks: 12 };
+  let days, explicitBy;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const next = () => {
@@ -39,7 +42,7 @@ function parseArgs(argv) {
       return argv[++i];
     };
     switch (a) {
-      case '--by': o.by = next(); break;
+      case '--by': explicitBy = true; o.by = next(); break;
       case '--since': o.since = next(); break;
       case '--until': o.until = next(); break;
       case '--days': {
@@ -50,6 +53,12 @@ function parseArgs(argv) {
       }
       case '--tool': o.tool = next(); break;
       case '--prices': o.prices = next(); break;
+      case '--heatmap': o.heatmap = true; break;
+      case '--no-color': o.color = false; break;
+      case '--weeks':
+        o.weeks = Number(argv[++i]);
+        if (!validWeeks(o.weeks)) throw new Error('--weeks must be an integer from 1 to 52');
+        break;
       case '--compare': o.compare = true; break;
       case '--csv': o.csv = true; break;
       case '--json': o.json = true; break;
@@ -66,6 +75,9 @@ function parseArgs(argv) {
   }
   if (o.json && o.csv) throw new Error('--json and --csv cannot be combined');
   if (o.compare && o.csv) throw new Error('--compare cannot be combined with --csv');
+  if (o.heatmap && (explicitBy || o.since || days || o.compare || o.csv || o.json)) {
+    throw new Error('--heatmap cannot be combined with --by, --since, --days, --compare, --csv or --json');
+  }
   if (days) {
     const today = localDay(new Date());
     o.since = shiftDay(today, 1 - days);
@@ -333,6 +345,90 @@ function printTable(list, by, showCost) {
   console.log([line(head), sep, ...body.map(line), sep, line(foot)].join('\n'));
 }
 
+const validWeeks = (n) => Number.isInteger(n) && n >= 1 && n <= 52;
+const heatmapStart = (end, weeks) => shiftDay(isoWeekKey(end), -(weeks - 1) * 7);
+const colors = [236, 22, 28, 34, 46];
+const blocks = ['· ', '░ ', '▒ ', '▓ ', '█ '];
+const months = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+
+function activityLevel(value, max) {
+  return value > 0 ? Math.ceil(4 * value / max) : 0;
+}
+
+function streaks(days, end) {
+  let currentStreak = 0, longestStreak = 0;
+  for (const d of days) {
+    if (d.day > end) break;
+    currentStreak = d.total > 0 ? currentStreak + 1 : 0;
+    longestStreak = Math.max(longestStreak, currentStreak);
+  }
+  return { currentStreak, longestStreak };
+}
+
+function heatmap(rows, { weeks = 12, end, prices = null } = {}) {
+  if (!validWeeks(weeks)) throw new Error('--weeks must be an integer from 1 to 52');
+  end = end || localDay(new Date());
+  const start = heatmapStart(end, weeks);
+  const last = shiftDay(start, weeks * 7 - 1);
+  const { list, unpriced } = aggregate(rows.filter(r => {
+    const day = rowDay(r);
+    return day >= start && day <= end;
+  }), 'day', prices);
+  const groups = new Map(list.map(g => [g.key, g]));
+  const max = Math.max(0, ...list.map(total));
+  const days = Array.from({ length: weeks * 7 }, (_, i) => {
+    const day = shiftDay(start, i);
+    const g = groups.get(day);
+    const value = g ? total(g) : 0;
+    return { day, total: value, cost: prices ? (g?.cost ?? 0) : null, level: activityLevel(value, max) };
+  });
+  const best = max && days.find(d => d.total === max);
+  return {
+    weeks, start, end, last, days, max, total: list.reduce((sum, g) => sum + total(g), 0),
+    activeDays: days.filter(d => d.total > 0).length, ...streaks(days, end),
+    bestDay: best ? { day: best.day, total: max } : null,
+    cost: prices ? list.reduce((sum, g) => sum + g.cost, 0) : null, unpriced,
+  };
+}
+
+function monthLabels(mondays) {
+  return mondays.map(({ day }, i) => {
+    if (i && monthKey(day) === monthKey(mondays[i - 1].day)) return '   ';
+    return months[Number(day.slice(5, 7)) - 1];
+  }).join('').trimEnd();
+}
+
+function cell(level, color) {
+  return color ? `\x1b[48;5;${colors[level]}m  \x1b[0m` : blocks[level];
+}
+
+function renderHeatmap(data, { color = true } = {}) {
+  const isDay = day => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day);
+  if (!validWeeks(data?.weeks) || !Array.isArray(data.days) || data.days.length !== data.weeks * 7 ||
+      !Array.from(data.days).every(d => isDay(d?.day) && Number.isInteger(d.level) && d.level >= 0 && d.level <= 4) ||
+      ![data.total, data.activeDays, data.currentStreak, data.longestStreak].every(Number.isFinite) ||
+      (data.bestDay && (!isDay(data.bestDay.day) || !Number.isFinite(data.bestDay.total)))) {
+    return 'Total: 0 tokens · Active days: 0/0\nCurrent streak: 0 days · Longest streak: 0 days\nBest day: -\n';
+  }
+  const { days, bestDay, cost } = data;
+  const mondays = days.filter((_, i) => i % 7 === 0);
+  const lines = ['    ' + monthLabels(mondays)];
+  ['Mon', '   ', 'Wed', '   ', 'Fri', '   ', '   '].forEach((label, i) => {
+    lines.push(label + ' ' + mondays.map((_, w) => cell(days[w * 7 + i].level, color)).join(' '));
+  });
+  lines.push('', 'Less ' + blocks.map((_, i) => cell(i, color)).join(' ') + ' More', '',
+    `Total: ${fmt(data.total)} tokens · Active days: ${data.activeDays}/${days.length}`,
+    `Current streak: ${data.currentStreak} days · Longest streak: ${data.longestStreak} days`,
+    `Best day: ${bestDay ? bestDay.day + ' (' + fmt(bestDay.total) + ' tokens)' : '-'}`);
+  if (Number.isFinite(cost)) {
+    const missing = Array.isArray(data.unpriced) ? data.unpriced.length : 0;
+    lines.push(`Estimated cost: $${cost.toFixed(2)}` + (missing ? ` (unpriced: ${missing})` : ''));
+  }
+  return lines.join('\n') + '\n';
+}
+
+const terminalText = value => String(value).replace(/[\x00-\x1f\x7f-\x9f]/g, '');
+
 async function main() {
   let o;
   try { o = parseArgs(process.argv.slice(2)); } catch (e) { console.error(`agentspend: ${e.message}\n\n${HELP}`); process.exit(2); }
@@ -345,9 +441,14 @@ async function main() {
     current: { from: o.since, to: o.until },
     previous: { from: shiftDay(o.since, -windowDays(o.since, o.until)), to: shiftDay(o.since, -1) },
   };
-  const since = ranges ? ranges.previous.from : o.since;
+  const end = o.until || localDay(new Date());
+  const since = o.heatmap ? heatmapStart(end, o.weeks) : ranges?.previous.from ?? o.since;
   const rows = [], previous = [];
   function collect(records) {
+    if (o.heatmap) {
+      for (const row of records) rows.push(row);
+      return;
+    }
     for (const row of records) {
       const day = rowDay(row);
       if ((since && day < since) || (o.until && day > o.until)) continue;
@@ -357,6 +458,18 @@ async function main() {
   }
   if (o.tool !== 'codex') collect(await readClaude(claudeDir, since));
   if (o.tool !== 'claude') collect(await readCodex(codexDir, since));
+
+  if (o.heatmap) {
+    const data = heatmap(rows, { weeks: o.weeks, end, prices });
+    if (!data.total) {
+      console.log(`No usage found in the last ${o.weeks} weeks. Checked:\n  ${terminalText(claudeDir)}\n  ${terminalText(codexDir)}`);
+      return;
+    }
+    const useColor = o.color !== false && !process.env.NO_COLOR && !!process.stdout.isTTY;
+    console.log(renderHeatmap(data, { color: useColor }).trimEnd());
+    if (data.unpriced.length) console.log(`No price for: ${data.unpriced.map(terminalText).join(', ')} (counted as $0)`);
+    return;
+  }
 
   const { list, unpriced } = aggregate(rows, o.by, prices);
   const comparison = ranges ? compareUsage(rows, previous, prices, ranges) : undefined;
@@ -375,4 +488,4 @@ if (require.main === module) {
   main().catch((e) => { console.error(`agentspend: ${e.message}`); process.exit(1); });
 }
 
-module.exports = { parseArgs, readClaude, readCodex, aggregate, costOf, localDay, shiftDay, windowDays, compareUsage };
+module.exports = { parseArgs, readClaude, readCodex, aggregate, costOf, localDay, shiftDay, windowDays, compareUsage, heatmap, renderHeatmap };

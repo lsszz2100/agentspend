@@ -52,6 +52,8 @@ agentspend                      # all history, one row per day
 agentspend --days 7             # last 7 days
 agentspend --by week
 agentspend --days 7 --compare
+agentspend --heatmap
+agentspend --heatmap --weeks 8
 agentspend --by model --csv > usage.csv
 agentspend --by project         # which project used the most
 agentspend --by model           # split by model
@@ -60,6 +62,14 @@ agentspend --tool codex --since 2026-12-01 --until 2026-12-15
 agentspend --json               # for scripts and dashboards
 agentspend --prices prices.json # add a cost column
 ```
+
+### Activity heatmap
+
+Each column shows one week starting Monday. Block shading indicates daily token usage relative to the busiest day. The summary shows active days, current and longest streaks, and the busiest day within the displayed weeks.
+
+Use `--weeks N` (1–52, default 12) and `--until YYYY-MM-DD` (default today, local time). The last column includes the selected date. Later days stay empty and do not break the current streak. Filter with `--tool claude` or `--tool codex` and add `--prices FILE` for estimated cost.
+
+Terminals use ANSI colors. Piped output, `--no-color` and `NO_COLOR=1` use text blocks. You cannot combine `--heatmap` with `--by`, `--since`, `--days`, `--compare`, `--csv` or `--json`.
 
 ### Weekly and monthly groups, comparisons and CSV
 
@@ -94,7 +104,7 @@ Use `--claude-dir` / `--codex-dir` for other locations.
 ## Development
 
 ```bash
-npm test     # 20 tests, node's built-in test runner, synthetic fixtures only
+npm test     # 38 tests, node's built-in test runner, synthetic fixtures only
 ```
 
 Issues and pull requests are welcome, especially log formats for other agents

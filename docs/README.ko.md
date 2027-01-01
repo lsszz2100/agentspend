@@ -24,6 +24,8 @@ agentspend                      # 전체 기간, 하루 한 줄
 agentspend --days 7             # 최근 7일
 agentspend --by week
 agentspend --days 7 --compare
+agentspend --heatmap
+agentspend --heatmap --weeks 8
 agentspend --by model --csv > usage.csv
 agentspend --by project         # 프로젝트별
 agentspend --by model           # 모델별
@@ -31,6 +33,14 @@ agentspend --by tool            # Claude Code vs Codex
 agentspend --json               # 스크립트·대시보드용
 agentspend --prices prices.json # 비용 열 추가
 ```
+
+## 활동 히트맵
+
+한 열은 월요일부터 시작하는 한 주입니다. 블록의 색이나 농도는 최고 사용일 대비 일별 토큰 사용량을 나타냅니다. 표시 기간의 활성 일수, 현재·최장 연속 사용 일수, 최고 사용일을 요약합니다.
+
+`--weeks N`(1~52주, 기본 12주)으로 기간을, `--until YYYY-MM-DD`(기본값은 현지 날짜로 오늘)로 마지막 주의 기준일을 정합니다. 기준일 이후 칸은 비워 두며 현재 연속 기록에 영향을 주지 않습니다. `--tool claude` 또는 `--tool codex`로 도구를 선택하고 `--prices FILE`로 예상 비용을 확인할 수 있습니다.
+
+터미널에서는 ANSI 색상을 사용합니다. 파이프로 출력하거나 `--no-color` 또는 `NO_COLOR=1`을 지정하면 문자 블록을 사용합니다. `--heatmap`은 `--by`, `--since`, `--days`, `--compare`, `--csv`, `--json`과 함께 사용할 수 없습니다.
 
 ## 주·월별 집계, 기간 비교 및 CSV
 
@@ -51,7 +61,7 @@ agentspend --prices prices.json # 비용 열 추가
 
 ## 개발
 
-`npm test`로 테스트 20개를 실행합니다.
+`npm test`로 테스트 38개를 실행합니다.
 
 ## 라이선스
 

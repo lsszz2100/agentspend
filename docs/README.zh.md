@@ -24,6 +24,8 @@ agentspend                      # 全部历史，每天一行
 agentspend --days 7             # 最近 7 天
 agentspend --by week
 agentspend --days 7 --compare
+agentspend --heatmap
+agentspend --heatmap --weeks 8
 agentspend --by model --csv > usage.csv
 agentspend --by project         # 按项目
 agentspend --by model           # 按模型
@@ -31,6 +33,14 @@ agentspend --by tool            # Claude Code 对比 Codex
 agentspend --json               # 供脚本和仪表盘使用
 agentspend --prices prices.json # 显示费用列
 ```
+
+## 活动热力图
+
+每列代表从周一开始的一周。色块按每日令牌用量占单日峰值的比例分级。摘要显示统计期内的活跃天数、当前和最长连续使用天数以及用量最高的日期。
+
+用 `--weeks N` 指定周数（1 至 52，默认 12），用 `--until YYYY-MM-DD` 指定最后一周的截止日（默认为本地当天）。截止日之后的格子留空，不会中断当前连续记录。用 `--tool claude` 或 `--tool codex` 筛选工具，用 `--prices FILE` 查看预估费用。
+
+终端默认使用 ANSI 颜色。通过管道输出或指定 `--no-color` 或 `NO_COLOR=1` 时使用字符方块。`--heatmap` 不能与 `--by`、`--since`、`--days`、`--compare`、`--csv` 或 `--json` 同时使用。
 
 ## 按周或月分组、时段对比与 CSV 导出
 
@@ -51,7 +61,7 @@ agentspend --prices prices.json # 显示费用列
 
 ## 开发
 
-运行 `npm test` 执行 20 项测试。
+运行 `npm test` 执行 38 项测试。
 
 ## 许可证
 
