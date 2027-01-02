@@ -6,6 +6,8 @@
 
 [English](../README.md) · [한국어](README.ko.md) · [中文](README.zh.md) · **日本語**
 
+[![GitHub stars](https://img.shields.io/github/stars/lsszz2100/agentspend?style=social)](https://github.com/lsszz2100/agentspend/stargazers)
+
 > 英語版 README が正本です。
 
 ## インストール
@@ -62,6 +64,8 @@ agentspend --prices prices.json # 費用列を追加
 ## 開発
 
 `npm test` で38件のテストを実行します。
+
+⭐ agentspend がトークンの行き先を教えてくれたら、リポジトリに [Star](https://github.com/lsszz2100/agentspend/stargazers) をお願いします。Issue やアイデアも歓迎です。
 
 ## ライセンス
 

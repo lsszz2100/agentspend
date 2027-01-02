@@ -6,6 +6,8 @@
 
 [English](../README.md) · [한국어](README.ko.md) · **中文** · [日本語](README.ja.md)
 
+[![GitHub stars](https://img.shields.io/github/stars/lsszz2100/agentspend?style=social)](https://github.com/lsszz2100/agentspend/stargazers)
+
 > 以英文 README 为准。
 
 ## 安装
@@ -62,6 +64,8 @@ agentspend --prices prices.json # 显示费用列
 ## 开发
 
 运行 `npm test` 执行 38 项测试。
+
+⭐ 如果 agentspend 让你看清了 token 的去向，欢迎给仓库点个 [Star](https://github.com/lsszz2100/agentspend/stargazers)，也欢迎 Issue 和建议。
 
 ## 许可证
 

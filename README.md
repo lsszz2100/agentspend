@@ -7,6 +7,8 @@
 Works with **Claude Code** and **OpenAI Codex CLI**. Reads the logs already on your disk.
 No sign-in, no network calls, no dependencies.
 
+[![GitHub stars](https://img.shields.io/github/stars/lsszz2100/agentspend?style=social)](https://github.com/lsszz2100/agentspend/stargazers)
+
 **English** · [한국어](docs/README.ko.md) · [中文](docs/README.zh.md) · [日本語](docs/README.ja.md)
 
 </div>
@@ -109,6 +111,8 @@ npm test     # 38 tests, node's built-in test runner, synthetic fixtures only
 
 Issues and pull requests are welcome, especially log formats for other agents
 (Gemini CLI, Cursor, Aider…).
+
+⭐ If agentspend showed you where your tokens go, [star the repository](https://github.com/lsszz2100/agentspend/stargazers) — issues and ideas are welcome.
 
 ## License
 

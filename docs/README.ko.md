@@ -6,6 +6,8 @@
 
 [English](../README.md) · **한국어** · [中文](README.zh.md) · [日本語](README.ja.md)
 
+[![GitHub stars](https://img.shields.io/github/stars/lsszz2100/agentspend?style=social)](https://github.com/lsszz2100/agentspend/stargazers)
+
 > 기준 문서는 영문 README입니다. 내용이 다르면 영문을 따릅니다.
 
 ## 설치
@@ -62,6 +64,8 @@ agentspend --prices prices.json # 비용 열 추가
 ## 개발
 
 `npm test`로 테스트 38개를 실행합니다.
+
+⭐ agentspend가 토큰이 어디로 갔는지 보여 주었다면 저장소에 [Star](https://github.com/lsszz2100/agentspend/stargazers)를 눌러 주세요. 이슈와 아이디어는 언제나 환영합니다.
 
 ## 라이선스
 
